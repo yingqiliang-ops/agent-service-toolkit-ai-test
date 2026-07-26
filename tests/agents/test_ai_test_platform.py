@@ -394,3 +394,53 @@ def test_write_test_assets_creates_report(tmp_path):
     report = paths["report"].read_text(encoding="utf-8")
     assert "BUG-1" in report
     assert "remaining_loading_texts" in report
+
+
+def test_write_test_assets_can_create_chinese_report(tmp_path):
+    inputs = PlatformInputs(
+        requirement="DTS 支持 SPDB 迁移功能提测",
+        output_dir=tmp_path,
+        test_config={
+            "report": {"language": "zh-CN"},
+            "variables": {
+                "spdb_source_dsn": "",
+                "target_dsn": "",
+                "migration_job_id": "",
+            },
+        },
+        platform_summary="platform=shopee_dts | ticket=SAI-11542",
+    )
+
+    paths = write_test_assets(
+        output_dir=tmp_path,
+        test_cases=[
+            {
+                "priority": "P0",
+                "title": "DTS SPDB release gate checkout",
+                "category": "dts_release_gate",
+                "expected_result": "All gates pass",
+                "assertions": ["ticket_key=SAI-11542"],
+            }
+        ],
+        review_result={"score": 85, "coverage_summary": "Generated DTS/SPDB cases"},
+        pytest_script="def test_ok():\n    assert True\n",
+        runner_result=RunnerResult(
+            executed=True,
+            skipped_reason="",
+            exit_code=0,
+            junit_summary={
+                "tests": 1,
+                "failures": 0,
+                "errors": 0,
+                "skipped": 0,
+                "passed": 1,
+            },
+        ),
+        inputs=inputs,
+    )
+
+    report = paths["report"].read_text(encoding="utf-8")
+    assert "# AI 测试 Agent 报告" in report
+    assert "测试范围与执行边界" in report
+    assert "DTS SPDB 提测准入检查" in report
+    assert "未直接执行：真实 DTS 任务创建" in report

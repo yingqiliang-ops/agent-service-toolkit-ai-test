@@ -9,6 +9,9 @@
     "target_dsn": "",
     "migration_job_id": ""
   },
+  "report": {
+    "language": "zh-CN"
+  },
   "safety": {
     "dry_run": true,
     "allow_methods": ["GET"],

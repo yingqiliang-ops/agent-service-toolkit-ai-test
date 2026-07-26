@@ -957,6 +957,16 @@ def build_markdown_report(
     inputs: TestPlatformInputs,
 ) -> str:
     generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    evidence_blocks = _collect_ui_evidence_blocks(runner_result.stdout)
+    if _report_language(inputs).startswith("zh"):
+        return _build_chinese_markdown_report(
+            test_cases=test_cases,
+            review_result=review_result,
+            runner_result=runner_result,
+            inputs=inputs,
+            generated_at=generated_at,
+            evidence_blocks=evidence_blocks,
+        )
     case_lines = "\n".join(
         f"- [{case.get('priority')}] {case.get('title')} ({case.get('category')})"
         for case in test_cases
@@ -972,15 +982,6 @@ def build_markdown_report(
     )
     junit_summary = json.dumps(runner_result.junit_summary, ensure_ascii=False)
     mock_server = runner_result.mock_server_url or "not used"
-    ui_evidence_blocks = _format_prefixed_json_lines(
-        runner_result.stdout, "SHOPEE_UI_EVIDENCE="
-    )
-    dts_ui_evidence_blocks = _format_prefixed_json_lines(
-        runner_result.stdout, "SHOPEE_DTS_UI_EVIDENCE="
-    )
-    evidence_blocks = "\n\n".join(
-        block for block in [ui_evidence_blocks, dts_ui_evidence_blocks] if block
-    )
     return f"""# AI Test Agent Report
 
 Generated at: {generated_at}
@@ -1021,6 +1022,254 @@ Pytest was {runner_status}.
 
 {evidence_blocks or "No UI evidence was emitted."}
 """
+
+
+def _build_chinese_markdown_report(
+    test_cases: list[dict[str, Any]],
+    review_result: dict[str, Any],
+    runner_result: RunnerResult,
+    inputs: TestPlatformInputs,
+    generated_at: str,
+    evidence_blocks: str,
+) -> str:
+    grouped_cases = _format_chinese_case_groups(test_cases)
+    missing_points = _format_chinese_missing_points(review_result)
+    regression_lines = "\n".join(
+        f"- {bug.get('id', 'historical-bug')}: {bug.get('title') or bug.get('summary')}"
+        for bug in inputs.regression_matches
+    )
+    runner_status = (
+        f"已执行，exit_code={runner_result.exit_code}"
+        if runner_result.executed
+        else f"未执行：{runner_result.skipped_reason}"
+    )
+    junit_summary = json.dumps(runner_result.junit_summary, ensure_ascii=False)
+    mock_server = runner_result.mock_server_url or "未使用"
+    execution_boundary = _build_chinese_execution_boundary(runner_result, inputs)
+    return f"""# AI 测试 Agent 报告
+
+生成时间：{generated_at}
+
+## 需求 / 提测单
+
+{inputs.requirement}
+
+## 真实平台适配摘要
+
+{inputs.platform_summary or "未配置真实平台 adapter。"}
+
+## 测试范围与执行边界
+
+{execution_boundary}
+
+## 生成的测试用例
+
+{grouped_cases or "未生成测试用例。"}
+
+## 覆盖度评审
+
+- 评分：{review_result.get("score", "N/A")}/100
+- 摘要：{review_result.get("coverage_summary", "N/A")}
+
+### 待补充项
+
+{missing_points or "暂无高风险缺口。"}
+
+## 历史缺陷回归匹配
+
+{regression_lines or "未匹配到相关历史缺陷。"}
+
+## 自动化执行结果
+
+Pytest {runner_status}。
+
+- Mock Server：{mock_server}
+- JUnit 汇总：{junit_summary}
+
+## UI 证据
+
+{evidence_blocks or "本次没有输出 UI evidence。"}
+"""
+
+
+def _report_language(inputs: TestPlatformInputs) -> str:
+    report_config = inputs.test_config.get("report", {})
+    if isinstance(report_config, dict) and report_config.get("language"):
+        return str(report_config.get("language"))
+    if inputs.platform_config.get("report_language"):
+        return str(inputs.platform_config.get("report_language"))
+    return "en"
+
+
+def _format_chinese_case_groups(test_cases: list[dict[str, Any]]) -> str:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for case in test_cases:
+        category = str(case.get("category") or "uncategorized")
+        groups.setdefault(category, []).append(case)
+    lines: list[str] = []
+    for category, cases in groups.items():
+        lines.append(f"### {_translate_category(category)}")
+        lines.append("")
+        for index, case in enumerate(cases, start=1):
+            title = _translate_case_title(str(case.get("title") or "Untitled case"))
+            lines.append(f"{index}. [{case.get('priority')}] {title}")
+            expected = case.get("expected_result")
+            if expected:
+                lines.append(f"   - 预期结果：{_translate_expected_result(str(expected))}")
+            assertions = case.get("assertions")
+            if isinstance(assertions, list) and assertions:
+                lines.append(f"   - 核心断言：{'; '.join(str(item) for item in assertions[:3])}")
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+def _format_chinese_missing_points(review_result: dict[str, Any]) -> str:
+    missing_points = review_result.get("missing_points", [])
+    if not isinstance(missing_points, list) or not missing_points:
+        return ""
+    lines = []
+    for item in missing_points:
+        if not isinstance(item, dict):
+            continue
+        lines.append(
+            f"- [{item.get('severity', 'unknown')}] "
+            f"{item.get('finding', '')}；建议：{item.get('suggestion', '')}"
+        )
+    return "\n".join(lines)
+
+
+def _build_chinese_execution_boundary(
+    runner_result: RunnerResult, inputs: TestPlatformInputs
+) -> str:
+    junit = runner_result.junit_summary
+    executed_line = (
+        f"- 已自动执行：{junit.get('tests', 0)} 个 pytest 检查，"
+        f"{junit.get('passed', 0)} 通过，{junit.get('skipped', 0)} 跳过，"
+        f"{junit.get('failures', 0)} 失败，{junit.get('errors', 0)} 错误。"
+        if runner_result.executed and junit
+        else f"- 自动执行状态：{runner_result.skipped_reason or '未产生 JUnit 汇总'}。"
+    )
+    variables = inputs.test_config.get("variables", {})
+    missing_business_vars = []
+    if isinstance(variables, dict):
+        missing_business_vars = [
+            name
+            for name in ["spdb_source_dsn", "target_dsn", "migration_job_id"]
+            if not variables.get(name)
+        ]
+    boundary_lines = [
+        executed_line,
+        "- 已验证：提测单元数据、质量门禁配置、环境入口 URL 结构、安全 GET 可达性、SPDB SQL fixture 覆盖度。",
+        "- 未直接执行：真实 DTS 任务创建、源库到目标库迁移、row count/checksum 数据一致性校验。",
+    ]
+    if missing_business_vars:
+        boundary_lines.append(
+            "- 未执行真实迁移的原因：缺少 "
+            + "、".join(missing_business_vars)
+            + "，系统已将这些部分生成为 handoff case。"
+        )
+    boundary_lines.append(
+        "- 安全策略：默认只允许低风险 GET 检查；创建/修改类动作需要显式配置凭证和业务变量。"
+    )
+    return "\n".join(boundary_lines)
+
+
+def _translate_category(category: str) -> str:
+    translations = {
+        "dts_release_gate": "准入与发布门禁",
+        "dts_entry": "真实平台入口检查",
+        "dts_job_flow": "DTS 迁移任务流程",
+        "dts_spdb_schema": "SPDB 语法 / Schema 兼容性",
+        "dts_spdb_full_migration": "SPDB 全量迁移数据校验",
+        "dts_spdb_integration": "组合场景集成验证",
+        "dts_spdb_incremental": "增量迁移与无主键表风险",
+        "dts_reliability": "可靠性与恢复",
+        "dts_negative": "异常与负向场景",
+        "dts_report": "测试报告与证据",
+        "real_platform": "真实平台检查",
+        "real_platform_ui": "真实平台 UI 检查",
+    }
+    return translations.get(category, category)
+
+
+def _translate_case_title(title: str) -> str:
+    translations = {
+        "DTS SPDB release gate checkout": "DTS SPDB 提测准入检查",
+        "DTS job-management entries are reachable or auth protected": (
+            "DTS job-management 入口可访问或受登录保护"
+        ),
+        "Create SPDB DTS migration job from QA entry": "从 QA 入口创建 SPDB DTS 迁移任务",
+        "SPDB schema compatibility: Compressed column": "SPDB Schema 兼容性：压缩列",
+        "SPDB full migration data validation: Compressed column": (
+            "SPDB 全量迁移数据校验：压缩列"
+        ),
+        "SPDB schema compatibility: No-primary-key table": "SPDB Schema 兼容性：无主键表",
+        "SPDB full migration data validation: No-primary-key table": (
+            "SPDB 全量迁移数据校验：无主键表"
+        ),
+        "SPDB schema compatibility: Column default(unix_timestamp())": (
+            "SPDB Schema 兼容性：default(unix_timestamp())"
+        ),
+        "SPDB full migration data validation: Column default(unix_timestamp())": (
+            "SPDB 全量迁移数据校验：default(unix_timestamp())"
+        ),
+        "SPDB schema compatibility: CREATE TABLE AS SELECT": (
+            "SPDB Schema 兼容性：CREATE TABLE AS SELECT"
+        ),
+        "SPDB full migration data validation: CREATE TABLE AS SELECT": (
+            "SPDB 全量迁移数据校验：CREATE TABLE AS SELECT"
+        ),
+        "SPDB schema compatibility: Zero datetime": (
+            "SPDB Schema 兼容性：0000-00-00 00:00:00"
+        ),
+        "SPDB full migration data validation: Zero datetime": (
+            "SPDB 全量迁移数据校验：0000-00-00 00:00:00"
+        ),
+        "SPDB schema compatibility: Functional index on cast(labels as char array)": (
+            "SPDB Schema 兼容性：cast(labels as char array) 函数索引"
+        ),
+        "SPDB full migration data validation: Functional index on cast(labels as char array)": (
+            "SPDB 全量迁移数据校验：cast(labels as char array) 函数索引"
+        ),
+        "Mixed SPDB syntax migration in one DTS job": "单个 DTS 任务混合迁移多类 SPDB 特殊语法",
+        "No-primary-key incremental DML behavior is explicit": (
+            "无主键表增量 DML 行为必须明确"
+        ),
+        "DTS transfer restart and resume keeps SPDB job consistent": (
+            "DTS Transfer 重启 / 续传后 SPDB 任务保持一致"
+        ),
+        "Unsupported SPDB syntax reports actionable error": (
+            "不支持的 SPDB 语法需要返回可行动的错误信息"
+        ),
+        "DTS SPDB test report contains evidence for each risk item": (
+            "DTS SPDB 测试报告包含每个风险点的证据"
+        ),
+    }
+    return translations.get(title, title)
+
+
+def _translate_expected_result(text: str) -> str:
+    replacements = {
+        "DTS supports": "DTS 支持",
+        "Full migration preserves data": "全量迁移保持数据一致",
+        "The page returns success, redirect, or an auth-required status": (
+            "页面返回成功、重定向或需要登录的状态"
+        ),
+    }
+    translated = text
+    for source, target in replacements.items():
+        translated = translated.replace(source, target)
+    return translated
+
+
+def _collect_ui_evidence_blocks(stdout: str) -> str:
+    ui_evidence_blocks = _format_prefixed_json_lines(stdout, "SHOPEE_UI_EVIDENCE=")
+    dts_ui_evidence_blocks = _format_prefixed_json_lines(
+        stdout, "SHOPEE_DTS_UI_EVIDENCE="
+    )
+    return "\n\n".join(
+        block for block in [ui_evidence_blocks, dts_ui_evidence_blocks] if block
+    )
 
 
 def _format_prefixed_json_lines(text: str, prefix: str) -> str:

@@ -151,6 +151,11 @@ fixture/config validation. The actual DTS job creation and database consistency 
 as explicit handoff cases until `spdb_source_dsn`, `target_dsn`, and `migration_job_id` are
 configured.
 
+For reviewer-facing output, set `test_config.report.language` to `zh-CN`. The generated Markdown
+report will include Chinese section titles, grouped cases, execution results, and an explicit
+execution-boundary statement that separates automatically verified checks from real migration
+handoff items.
+
 ## Invocation
 
 Start the service as usual, then call the registered agent:
