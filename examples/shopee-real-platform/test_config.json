@@ -6,7 +6,7 @@
   },
   "variables": {
     "site": "rdslivetest",
-    "database_id": "5231404",
+    "database_id": "5230937",
     "env": "live",
     "active_tab": "slow-query"
   },

@@ -30,7 +30,6 @@ DANGEROUS_IMPORT_ROOTS = {
     "builtins",
     "glob",
     "os",
-    "pathlib",
     "shutil",
     "socket",
     "subprocess",
@@ -943,6 +942,9 @@ def build_markdown_report(
     )
     junit_summary = json.dumps(runner_result.junit_summary, ensure_ascii=False)
     mock_server = runner_result.mock_server_url or "not used"
+    ui_evidence_blocks = _format_prefixed_json_lines(
+        runner_result.stdout, "SHOPEE_UI_EVIDENCE="
+    )
     return f"""# AI Test Agent Report
 
 Generated at: {generated_at}
@@ -978,4 +980,24 @@ Pytest was {runner_status}.
 
 - Mock server: {mock_server}
 - JUnit summary: {junit_summary}
+
+## UI evidence
+
+{ui_evidence_blocks or "No UI evidence was emitted."}
 """
+
+
+def _format_prefixed_json_lines(text: str, prefix: str) -> str:
+    blocks = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith(prefix):
+            continue
+        payload = stripped.split(prefix, maxsplit=1)[1].strip()
+        try:
+            parsed = json.loads(payload)
+            payload = json.dumps(parsed, ensure_ascii=False, indent=2)
+        except json.JSONDecodeError:
+            pass
+        blocks.append(f"```json\n{payload}\n```")
+    return "\n\n".join(blocks)

@@ -1,7 +1,7 @@
 {
   "platform": "shopee_space",
   "ticket_url": "https://confluence.shopee.io/pages/viewpage.action?pageId=3181828038",
-  "site_url": "https://space.test.shopee.io/console/rdslivetest/livetest/database-details/5231404?current=1&pageSize=10&tab=logical&name=0724&env=live&activeTab=slow-query",
+  "site_url": "https://space.test.shopee.io/console/rdslivetest/livetest/database-details/5230937?current=1&pageSize=10&tab=logical&name=0724&env=live&activeTab=slow-query",
   "allowed_status_codes": [200, 301, 302, 401, 403],
   "require_authenticated": false,
   "fail_on_network_error": false,
@@ -12,12 +12,14 @@
     "timeout_ms": 20000,
     "screenshot_path": "shopee_space_slow_query.png",
     "click_texts": [],
-    "expected_url_contains": ["5231404", "activeTab=slow-query"],
+    "wait_until_text_absent": ["Loading"],
+    "fail_on_console_errors": false,
+    "expected_url_contains": ["5230937", "activeTab=slow-query"],
     "expected_texts": [],
     "required_selectors": []
   },
   "expected": {
-    "database_id": "5231404",
+    "database_id": "5230937",
     "env": "live",
     "tab": "logical",
     "active_tab": "slow-query",

@@ -6,7 +6,7 @@ https://confluence.shopee.io/pages/viewpage.action?pageId=3181828038
 
 Target site:
 
-https://space.test.shopee.io/console/rdslivetest/livetest/database-details/5231404?current=1&pageSize=10&tab=logical&name=0724&env=live&activeTab=slow-query
+https://space.test.shopee.io/console/rdslivetest/livetest/database-details/5230937?current=1&pageSize=10&tab=logical&name=0724&env=live&activeTab=slow-query
 
 The first real-platform validation focuses on safe smoke checks:
 

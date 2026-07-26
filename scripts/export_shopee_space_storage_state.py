@@ -9,7 +9,7 @@ from pathlib import Path
 
 DEFAULT_SITE_URL = (
     "https://space.test.shopee.io/console/rdslivetest/livetest/"
-    "database-details/5231404?current=1&pageSize=10&tab=logical&"
+    "database-details/5230937?current=1&pageSize=10&tab=logical&"
     "name=0724&env=live&activeTab=slow-query"
 )
 

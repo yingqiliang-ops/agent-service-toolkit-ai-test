@@ -137,12 +137,12 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
         "ticket_url": "https://confluence.shopee.io/pages/viewpage.action?pageId=3181828038",
         "site_url": (
             "https://space.test.shopee.io/console/rdslivetest/livetest/"
-            "database-details/5231404?current=1&pageSize=10&tab=logical&"
+            "database-details/5230937?current=1&pageSize=10&tab=logical&"
             "name=0724&env=live&activeTab=slow-query"
         ),
         "allowed_status_codes": [200, 301, 302, 401, 403],
         "expected": {
-            "database_id": "5231404",
+            "database_id": "5230937",
             "env": "live",
             "active_tab": "slow-query",
         },
@@ -151,6 +151,7 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
             "storage_state_path": ".secrets/shopee_space_storage_state.json",
             "screenshot_path": "shopee_space_slow_query.png",
             "click_texts": ["Slow Query"],
+            "wait_until_text_absent": ["Loading"],
         },
     }
     inputs = PlatformInputs(
@@ -164,7 +165,7 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
     cases = generate_offline_test_cases(inputs)
     script = generate_offline_pytest_script(inputs)
 
-    assert "database_id=5231404" in inputs.platform_summary
+    assert "database_id=5230937" in inputs.platform_summary
     assert "ui_adapter=enabled" in inputs.platform_summary
     assert any(case["category"] == "real_platform" for case in cases)
     assert any(case["category"] == "real_platform_ui" for case in cases)
@@ -174,6 +175,8 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
     assert "SHOPEE_UI_EVIDENCE=" in script
     assert "page.screenshot" in script
     assert "click_texts" in script
+    assert "remaining_loading_texts" in script
+    assert "request_failures" in script
     validate_script_against_safety(script, inputs.test_config)
 
 
@@ -321,9 +324,15 @@ def test_write_test_assets_creates_report(tmp_path):
         test_cases=[{"priority": "P0", "title": "lock account", "category": "negative"}],
         review_result={"score": 90, "coverage_summary": "good"},
         pytest_script="def test_ok():\n    assert True\n",
-        runner_result=RunnerResult(executed=False, skipped_reason="dry run"),
+        runner_result=RunnerResult(
+            executed=False,
+            skipped_reason="dry run",
+            stdout='SHOPEE_UI_EVIDENCE={"remaining_loading_texts":["Loading"]}',
+        ),
         inputs=inputs,
     )
 
     assert paths["test_cases"].exists()
-    assert "BUG-1" in paths["report"].read_text(encoding="utf-8")
+    report = paths["report"].read_text(encoding="utf-8")
+    assert "BUG-1" in report
+    assert "remaining_loading_texts" in report

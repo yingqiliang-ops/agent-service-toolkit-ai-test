@@ -161,6 +161,7 @@ def generate_shopee_space_pytest_script(platform_config: dict[str, Any]) -> str:
     ui_literal = repr(ui_config)
     return f'''
 import json
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 
@@ -220,11 +221,16 @@ def test_authenticated_shopee_space_slow_query_ui():
     storage_state_path = SHOPEE_UI_CONFIG.get("storage_state_path")
     if not storage_state_path:
         pytest.skip("No Playwright storage_state_path configured")
+    storage_state_path = _resolve_existing_path(storage_state_path)
+    if storage_state_path is None:
+        pytest.skip("Playwright storage_state_path does not exist")
 
     playwright_api = pytest.importorskip("playwright.sync_api")
     timeout_ms = int(SHOPEE_UI_CONFIG.get("timeout_ms", 15000))
     screenshot_path = SHOPEE_UI_CONFIG.get("screenshot_path", "shopee_space_ui.png")
     click_texts = SHOPEE_UI_CONFIG.get("click_texts", [])
+    wait_until_text_absent = SHOPEE_UI_CONFIG.get("wait_until_text_absent", ["Loading"])
+    fail_on_console_errors = bool(SHOPEE_UI_CONFIG.get("fail_on_console_errors", False))
     expected_url_contains = SHOPEE_UI_CONFIG.get(
         "expected_url_contains",
         [SHOPEE_SPACE_TARGET["active_tab"], SHOPEE_SPACE_TARGET["database_id"]],
@@ -242,6 +248,27 @@ def test_authenticated_shopee_space_slow_query_ui():
             browser.close()
             pytest.skip("Could not load Playwright storage_state_path: " + str(exc))
         page = context.new_page()
+        console_errors = []
+        request_failures = []
+        bad_responses = []
+        page.on(
+            "console",
+            lambda msg: console_errors.append(msg.text[:500]) if msg.type == "error" else None,
+        )
+        page.on(
+            "requestfailed",
+            lambda request: request_failures.append(
+                {{"url": request.url[:500], "failure": str(request.failure)}}
+            ),
+        )
+        page.on(
+            "response",
+            lambda response: bad_responses.append(
+                {{"status": response.status, "url": response.url[:500]}}
+            )
+            if response.status >= 400
+            else None,
+        )
         try:
             page.goto(
                 SHOPEE_SPACE_TARGET["site_url"],
@@ -260,8 +287,23 @@ def test_authenticated_shopee_space_slow_query_ui():
                 "matched_url_fragments": [],
                 "matched_texts": [],
                 "matched_selectors": [],
+                "loading_texts_cleared": [],
+                "remaining_loading_texts": [],
+                "console_errors": console_errors,
+                "request_failures": request_failures,
+                "bad_responses": bad_responses,
                 "screenshot_path": screenshot_path,
             }}
+            for loading_text in wait_until_text_absent:
+                try:
+                    page.wait_for_function(
+                        "(text) => !document.body.innerText.includes(text)",
+                        str(loading_text),
+                        timeout=timeout_ms,
+                    )
+                    evidence["loading_texts_cleared"].append(str(loading_text))
+                except Exception:
+                    evidence["remaining_loading_texts"].append(str(loading_text))
             for text in click_texts:
                 locator = page.get_by_text(str(text), exact=False)
                 assert locator.count() > 0
@@ -283,9 +325,24 @@ def test_authenticated_shopee_space_slow_query_ui():
                 evidence["matched_selectors"].append(str(selector))
             page.screenshot(path=screenshot_path, full_page=True)
             print("SHOPEE_UI_EVIDENCE=" + json.dumps(evidence, ensure_ascii=False))
+            assert not evidence["remaining_loading_texts"], evidence
+            if fail_on_console_errors:
+                assert not console_errors, evidence
         finally:
             context.close()
             browser.close()
+
+
+def _resolve_existing_path(path_value):
+    path = Path(str(path_value)).expanduser()
+    if path.is_absolute() and path.exists():
+        return str(path)
+    candidates = [Path.cwd() / path]
+    candidates.extend(parent / path for parent in Path.cwd().parents)
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
+    return None
 '''.strip() + "\n"
 
 

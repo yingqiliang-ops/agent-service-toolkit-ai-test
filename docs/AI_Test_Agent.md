@@ -110,13 +110,15 @@ page and validate configured URL fragments, visible texts, and selectors from
 The `ui` section in `platform_config.json` controls authenticated browser checks:
 
 - `click_texts`: visible texts to click before assertions, such as a tab or filter entry.
+- `wait_until_text_absent`: loading texts that must disappear before assertions.
 - `expected_url_contains`: URL fragments that must remain present after navigation/clicks.
 - `expected_texts`: visible page texts that must be present.
 - `required_selectors`: CSS selectors that must exist, such as a table or pagination control.
 - `screenshot_path`: screenshot file written by the generated pytest in its working directory.
 
 When the UI test runs, it prints a `SHOPEE_UI_EVIDENCE=...` JSON line to pytest stdout with the
-final page title, URL, clicked texts, matched checks, and screenshot path.
+final page title, URL, clicked texts, matched checks, remaining loading texts, console errors,
+failed requests, bad HTTP responses, and screenshot path.
 
 ## Invocation
 

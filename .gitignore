@@ -5,6 +5,7 @@ checkpoints.db-*
 
 # Langgraph
 .langgraph_api/
+.agent_runs/
 
 # VSCode
 .vscode
