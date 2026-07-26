@@ -1159,7 +1159,7 @@ def _build_chinese_execution_boundary(
         ]
     boundary_lines = [
         executed_line,
-        "- 已验证：提测单元数据、质量门禁配置、环境入口 URL 结构、安全 GET 可达性、SPDB SQL fixture 覆盖度。",
+        "- 已验证：提测单元数据、质量门禁配置、环境入口 URL 结构、安全 GET 可达性、SPDB SQL fixture 覆盖度、E2E 执行配置契约。",
         "- 未直接执行：真实 DTS 任务创建、源库到目标库迁移、row count/checksum 数据一致性校验。",
     ]
     if missing_business_vars:
@@ -1186,6 +1186,7 @@ def _translate_category(category: str) -> str:
         "dts_reliability": "可靠性与恢复",
         "dts_negative": "异常与负向场景",
         "dts_report": "测试报告与证据",
+        "dts_e2e_consistency": "真实源 / 目标库一致性校验",
         "real_platform": "真实平台检查",
         "real_platform_ui": "真实平台 UI 检查",
     }
@@ -1244,6 +1245,9 @@ def _translate_case_title(title: str) -> str:
         "DTS SPDB test report contains evidence for each risk item": (
             "DTS SPDB 测试报告包含每个风险点的证据"
         ),
+        "Source-target row count and checksum E2E validation": (
+            "源库 / 目标库 row count 与 checksum E2E 校验"
+        ),
     }
     return translations.get(title, title)
 
@@ -1267,8 +1271,17 @@ def _collect_ui_evidence_blocks(stdout: str) -> str:
     dts_ui_evidence_blocks = _format_prefixed_json_lines(
         stdout, "SHOPEE_DTS_UI_EVIDENCE="
     )
+    dts_e2e_evidence_blocks = _format_prefixed_json_lines(
+        stdout, "SHOPEE_DTS_E2E_EVIDENCE="
+    )
     return "\n\n".join(
-        block for block in [ui_evidence_blocks, dts_ui_evidence_blocks] if block
+        block
+        for block in [
+            ui_evidence_blocks,
+            dts_ui_evidence_blocks,
+            dts_e2e_evidence_blocks,
+        ]
+        if block
     )
 
 

@@ -156,6 +156,31 @@ report will include Chinese section titles, grouped cases, execution results, an
 execution-boundary statement that separates automatically verified checks from real migration
 handoff items.
 
+To move from handoff to real E2E validation, enable the DTS E2E adapter in
+`platform_config.json` and provide database variables in `test_config.json`:
+
+```json
+{
+  "e2e": {
+    "enabled": true,
+    "driver": "mysql",
+    "consistency_mode": "row_count",
+    "prepare_fixtures": false,
+    "allow_database_writes": false
+  }
+}
+```
+
+Required variables:
+
+- `spdb_source_dsn`: source database DSN, for example `mysql://user:pass@host:3306/db`.
+- `target_dsn`: target database DSN.
+- `migration_job_id`: DTS job id used as report evidence.
+
+With `e2e.enabled=true`, the generated pytest attempts read-only source/target consistency
+checks and emits `SHOPEE_DTS_E2E_EVIDENCE=...`. Fixture DDL/DML is still blocked unless both
+`prepare_fixtures=true` and `allow_database_writes=true` are set explicitly.
+
 ## Invocation
 
 Start the service as usual, then call the registered agent:

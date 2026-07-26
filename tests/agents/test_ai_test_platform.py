@@ -210,6 +210,13 @@ def test_shopee_dts_adapter_generates_spdb_cases_and_script():
             "enabled": True,
             "storage_state_path": ".secrets/shopee_space_storage_state.json",
         },
+        "e2e": {
+            "enabled": True,
+            "driver": "mysql",
+            "consistency_mode": "row_count",
+            "prepare_fixtures": False,
+            "allow_database_writes": False,
+        },
     }
     inputs = PlatformInputs(
         requirement="DTS supports SPDB migration",
@@ -225,14 +232,18 @@ def test_shopee_dts_adapter_generates_spdb_cases_and_script():
 
     assert "platform=shopee_dts" in inputs.platform_summary
     assert "ticket=SAI-11542" in inputs.platform_summary
-    assert len(cases) >= 20
+    assert len(cases) >= 21
     assert any("Compressed column" in case["title"] for case in cases)
     assert any("CREATE TABLE AS SELECT" in case["title"] for case in cases)
     assert any("Zero datetime" in case["title"] for case in cases)
+    assert any("Source-target row count" in case["title"] for case in cases)
     assert "DTS/SPDB" in review["coverage_summary"]
+    assert "e2e_adapter=enabled" in inputs.platform_summary
     assert "test_shopee_dts_entry_urls_reachable_or_auth_protected" in script
     assert "test_shopee_dts_sql_fixtures_cover_ticket_syntax" in script
+    assert "test_shopee_dts_source_target_consistency_or_handoff" in script
     assert "SHOPEE_DTS_UI_EVIDENCE=" in script
+    assert "SHOPEE_DTS_E2E_EVIDENCE=" in script
     assert "default_unix_timestamp" in script
     assert "CREATE TABLE spdb_ctas_target AS SELECT" in script
     validate_script_against_safety(script, inputs.test_config)

@@ -65,5 +65,14 @@
     "expected_url_contains": ["job_management", "sg", "test"],
     "expected_texts": [],
     "required_selectors": []
+  },
+  "e2e": {
+    "enabled": false,
+    "driver": "mysql",
+    "consistency_mode": "row_count",
+    "prepare_fixtures": false,
+    "allow_database_writes": false,
+    "connect_timeout_seconds": 10,
+    "query_timeout_seconds": 30
   }
 }

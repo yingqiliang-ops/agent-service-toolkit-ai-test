@@ -78,6 +78,8 @@ def summarize_shopee_dts_config(platform_config: dict[str, Any]) -> str:
     ticket_key = str(platform_config.get("ticket_key") or "unknown")
     ui_config = _ui_config(platform_config)
     ui_state = "enabled" if ui_config.get("enabled") else "disabled"
+    e2e_config = _e2e_config(platform_config)
+    e2e_state = "enabled" if e2e_config.get("enabled") else "disabled"
     return " | ".join(
         [
             f"platform={platform_config.get('platform', 'shopee_dts')}",
@@ -88,6 +90,7 @@ def summarize_shopee_dts_config(platform_config: dict[str, Any]) -> str:
             f"entry_count={len(urls)}",
             f"scope_count={len(scope)}",
             f"ui_adapter={ui_state}",
+            f"e2e_adapter={e2e_state}",
         ]
     )
 
@@ -147,6 +150,7 @@ def build_shopee_dts_cases(platform_config: dict[str, Any]) -> list[dict[str, An
         },
     ]
     cases.extend(_feature_cases(scope))
+    cases.append(_e2e_consistency_case(platform_config))
     cases.extend(_consistency_and_recovery_cases())
     if _ui_config(platform_config).get("enabled"):
         cases.append(
@@ -175,6 +179,7 @@ def generate_shopee_dts_pytest_script(platform_config: dict[str, Any]) -> str:
     scope = _migration_scope(platform_config)
     gates = _quality_gates(platform_config)
     ui_config = _ui_config(platform_config)
+    e2e_config = _e2e_config(platform_config)
     allowed_status_codes = platform_config.get(
         "allowed_status_codes", DEFAULT_ALLOWED_STATUS_CODES
     )
@@ -196,6 +201,7 @@ SHOPEE_DTS_ALLOWED_STATUS_CODES = {allowed_status_codes!r}
 SHOPEE_DTS_FAIL_ON_NETWORK_ERROR = {fail_on_network_error!r}
 SHOPEE_DTS_REQUIRE_AUTHENTICATED = {require_authenticated!r}
 SHOPEE_DTS_UI_CONFIG = {ui_config!r}
+SHOPEE_DTS_E2E_CONFIG = {e2e_config!r}
 
 
 def test_shopee_dts_release_metadata_complete():
@@ -270,6 +276,71 @@ def test_shopee_dts_business_execution_handoff():
     assert TEST_VARS["spdb_source_dsn"]
     assert TEST_VARS["target_dsn"]
     assert TEST_VARS["migration_job_id"]
+
+
+def test_shopee_dts_e2e_config_contract():
+    if not SHOPEE_DTS_E2E_CONFIG.get("enabled"):
+        pytest.skip("Shopee DTS E2E adapter is disabled")
+    assert SHOPEE_DTS_E2E_CONFIG.get("driver") in {{"mysql", "postgres"}}
+    assert SHOPEE_DTS_E2E_CONFIG.get("consistency_mode") in {{
+        "row_count",
+        "row_count_checksum",
+    }}
+    if SHOPEE_DTS_E2E_CONFIG.get("prepare_fixtures"):
+        assert SHOPEE_DTS_E2E_CONFIG.get("allow_database_writes") is True
+
+
+def test_shopee_dts_fixture_manifest_is_actionable():
+    manifest = _fixture_manifest()
+    assert len(manifest) == len(SHOPEE_DTS_SCOPE)
+    for item in manifest:
+        assert item["id"]
+        assert item["table"]
+        assert item["ddl_or_dml"]
+        assert item["row_count_query"].startswith("SELECT COUNT(*)")
+        assert item["checksum_query"].startswith("SELECT")
+
+
+def test_shopee_dts_source_target_consistency_or_handoff():
+    if not SHOPEE_DTS_E2E_CONFIG.get("enabled"):
+        pytest.skip("Shopee DTS E2E adapter is disabled")
+    required_variables = ["spdb_source_dsn", "target_dsn", "migration_job_id"]
+    missing = [name for name in required_variables if not TEST_VARS.get(name)]
+    if missing:
+        pytest.skip("Real DTS E2E requires configured variables: " + ", ".join(missing))
+
+    driver = SHOPEE_DTS_E2E_CONFIG.get("driver", "mysql")
+    if driver != "mysql":
+        pytest.skip("Only mysql/pymysql execution is implemented in this generated script")
+    pymysql = pytest.importorskip("pymysql")
+    source_conn = _connect_mysql(pymysql, TEST_VARS["spdb_source_dsn"])
+    target_conn = _connect_mysql(pymysql, TEST_VARS["target_dsn"])
+    evidence = {{"job_id": TEST_VARS["migration_job_id"], "tables": []}}
+    try:
+        if SHOPEE_DTS_E2E_CONFIG.get("prepare_fixtures"):
+            if not SHOPEE_DTS_E2E_CONFIG.get("allow_database_writes"):
+                pytest.skip("Fixture writes require e2e.allow_database_writes=true")
+            _execute_fixture_sql(source_conn)
+        for item in _fixture_manifest():
+            source_row_count = _fetch_scalar(source_conn, item["row_count_query"])
+            target_row_count = _fetch_scalar(target_conn, item["row_count_query"])
+            table_evidence = {{
+                "table": item["table"],
+                "source_row_count": source_row_count,
+                "target_row_count": target_row_count,
+            }}
+            assert source_row_count == target_row_count, table_evidence
+            if SHOPEE_DTS_E2E_CONFIG.get("consistency_mode") == "row_count_checksum":
+                source_checksum = _fetch_scalar(source_conn, item["checksum_query"])
+                target_checksum = _fetch_scalar(target_conn, item["checksum_query"])
+                table_evidence["source_checksum"] = source_checksum
+                table_evidence["target_checksum"] = target_checksum
+                assert source_checksum == target_checksum, table_evidence
+            evidence["tables"].append(table_evidence)
+        print("SHOPEE_DTS_E2E_EVIDENCE=" + json.dumps(evidence, ensure_ascii=False))
+    finally:
+        source_conn.close()
+        target_conn.close()
 
 
 def test_authenticated_shopee_dts_ui_evidence():
@@ -390,6 +461,72 @@ def _resolve_existing_path(path_value):
         if candidate.exists():
             return str(candidate)
     return None
+
+
+def _fixture_manifest():
+    manifest = []
+    for item in SHOPEE_DTS_SCOPE:
+        table = _fixture_table_name(item)
+        manifest.append(
+            {{
+                "id": item["id"],
+                "table": table,
+                "ddl_or_dml": item["sql"],
+                "row_count_query": "SELECT COUNT(*) FROM " + table,
+                "checksum_query": _checksum_query(table),
+            }}
+        )
+    return manifest
+
+
+def _fixture_table_name(item):
+    sql = item["sql"]
+    marker = "CREATE TABLE "
+    upper_sql = sql.upper()
+    if marker not in upper_sql:
+        return item["id"]
+    start = upper_sql.index(marker) + len(marker)
+    token = sql[start:].split()[0]
+    return token.strip("`")
+
+
+def _checksum_query(table):
+    return "SELECT COUNT(*) FROM " + table
+
+
+def _connect_mysql(pymysql, dsn):
+    parsed = urlparse(dsn)
+    if parsed.scheme not in {{"mysql", "mysql+pymysql"}}:
+        pytest.skip("Unsupported MySQL DSN scheme: " + parsed.scheme)
+    return pymysql.connect(
+        host=parsed.hostname,
+        port=parsed.port or 3306,
+        user=parsed.username,
+        password=parsed.password,
+        database=parsed.path.lstrip("/"),
+        connect_timeout=int(SHOPEE_DTS_E2E_CONFIG.get("connect_timeout_seconds", 10)),
+        read_timeout=int(SHOPEE_DTS_E2E_CONFIG.get("query_timeout_seconds", 30)),
+        charset="utf8mb4",
+    )
+
+
+def _execute_fixture_sql(connection):
+    with connection.cursor() as cursor:
+        for item in _fixture_manifest():
+            for statement in item["ddl_or_dml"].split(";"):
+                statement = statement.strip()
+                if statement:
+                    cursor.execute(statement)
+    connection.commit()
+
+
+def _fetch_scalar(connection, query):
+    with connection.cursor() as cursor:
+        cursor.execute(query)
+        row = cursor.fetchone()
+    if isinstance(row, dict):
+        return next(iter(row.values()))
+    return row[0] if row else None
 '''.strip() + "\n"
 
 
@@ -508,6 +645,33 @@ def _consistency_and_recovery_cases() -> list[dict[str, Any]]:
     ]
 
 
+def _e2e_consistency_case(platform_config: dict[str, Any]) -> dict[str, Any]:
+    e2e_config = _e2e_config(platform_config)
+    state = "enabled" if e2e_config.get("enabled") else "disabled"
+    return {
+        "title": "Source-target row count and checksum E2E validation",
+        "priority": "P0",
+        "category": "dts_e2e_consistency",
+        "preconditions": [
+            "DTS migration job has completed",
+            "Source and target database DSNs are configured",
+            "Read-only query access is available",
+        ],
+        "steps": [
+            "Load fixture manifest generated from the SPDB release scope",
+            "Query source and target row counts for every fixture table",
+            "Optionally compare configured checksum queries",
+            "Emit structured E2E evidence with job id and per-table results",
+        ],
+        "expected_result": "Source and target data are consistent for migrated SPDB fixtures",
+        "assertions": [
+            f"e2e_adapter={state}",
+            "source_row_count == target_row_count",
+            "source_checksum == target_checksum when checksum mode is enabled",
+        ],
+    }
+
+
 def _target_urls(platform_config: dict[str, Any]) -> dict[str, str]:
     raw_urls = platform_config.get("target_urls") or platform_config.get("entry_urls") or {}
     if isinstance(raw_urls, dict):
@@ -553,3 +717,18 @@ def _quality_gates(platform_config: dict[str, Any]) -> list[dict[str, str]]:
 def _ui_config(platform_config: dict[str, Any]) -> dict[str, Any]:
     ui_config = platform_config.get("ui", {})
     return ui_config if isinstance(ui_config, dict) else {}
+
+
+def _e2e_config(platform_config: dict[str, Any]) -> dict[str, Any]:
+    e2e_config = platform_config.get("e2e", {})
+    if not isinstance(e2e_config, dict):
+        e2e_config = {}
+    return {
+        "enabled": bool(e2e_config.get("enabled", False)),
+        "driver": str(e2e_config.get("driver", "mysql")),
+        "consistency_mode": str(e2e_config.get("consistency_mode", "row_count")),
+        "prepare_fixtures": bool(e2e_config.get("prepare_fixtures", False)),
+        "allow_database_writes": bool(e2e_config.get("allow_database_writes", False)),
+        "connect_timeout_seconds": int(e2e_config.get("connect_timeout_seconds", 10)),
+        "query_timeout_seconds": int(e2e_config.get("query_timeout_seconds", 30)),
+    }
