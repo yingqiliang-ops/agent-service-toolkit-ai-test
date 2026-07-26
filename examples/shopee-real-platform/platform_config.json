@@ -10,6 +10,8 @@
     "storage_state_path": ".secrets/shopee_space_storage_state.json",
     "headless": true,
     "timeout_ms": 20000,
+    "screenshot_path": "shopee_space_slow_query.png",
+    "click_texts": [],
     "expected_url_contains": ["5231404", "activeTab=slow-query"],
     "expected_texts": [],
     "required_selectors": []

@@ -160,6 +160,7 @@ def generate_shopee_space_pytest_script(platform_config: dict[str, Any]) -> str:
     status_literal = repr(allowed_status_codes)
     ui_literal = repr(ui_config)
     return f'''
+import json
 from urllib.parse import parse_qs, urlparse
 
 
@@ -222,6 +223,8 @@ def test_authenticated_shopee_space_slow_query_ui():
 
     playwright_api = pytest.importorskip("playwright.sync_api")
     timeout_ms = int(SHOPEE_UI_CONFIG.get("timeout_ms", 15000))
+    screenshot_path = SHOPEE_UI_CONFIG.get("screenshot_path", "shopee_space_ui.png")
+    click_texts = SHOPEE_UI_CONFIG.get("click_texts", [])
     expected_url_contains = SHOPEE_UI_CONFIG.get(
         "expected_url_contains",
         [SHOPEE_SPACE_TARGET["active_tab"], SHOPEE_SPACE_TARGET["database_id"]],
@@ -250,12 +253,36 @@ def test_authenticated_shopee_space_slow_query_ui():
             except Exception:
                 pass
             current_url = page.url
+            evidence = {{
+                "title": page.title(),
+                "url": current_url,
+                "clicked_texts": [],
+                "matched_url_fragments": [],
+                "matched_texts": [],
+                "matched_selectors": [],
+                "screenshot_path": screenshot_path,
+            }}
+            for text in click_texts:
+                locator = page.get_by_text(str(text), exact=False)
+                assert locator.count() > 0
+                locator.first.click()
+                evidence["clicked_texts"].append(str(text))
+                try:
+                    page.wait_for_load_state("networkidle", timeout=timeout_ms)
+                except Exception:
+                    pass
+                current_url = page.url
             for fragment in expected_url_contains:
                 assert str(fragment) in current_url
+                evidence["matched_url_fragments"].append(str(fragment))
             for text in expected_texts:
                 assert page.get_by_text(str(text), exact=False).count() > 0
+                evidence["matched_texts"].append(str(text))
             for selector in required_selectors:
                 assert page.locator(str(selector)).count() > 0
+                evidence["matched_selectors"].append(str(selector))
+            page.screenshot(path=screenshot_path, full_page=True)
+            print("SHOPEE_UI_EVIDENCE=" + json.dumps(evidence, ensure_ascii=False))
         finally:
             context.close()
             browser.close()

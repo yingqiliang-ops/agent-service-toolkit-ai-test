@@ -107,6 +107,17 @@ After that, rerun the real-platform demo. The generated pytest will open the aut
 page and validate configured URL fragments, visible texts, and selectors from
 `platform_config.json`.
 
+The `ui` section in `platform_config.json` controls authenticated browser checks:
+
+- `click_texts`: visible texts to click before assertions, such as a tab or filter entry.
+- `expected_url_contains`: URL fragments that must remain present after navigation/clicks.
+- `expected_texts`: visible page texts that must be present.
+- `required_selectors`: CSS selectors that must exist, such as a table or pagination control.
+- `screenshot_path`: screenshot file written by the generated pytest in its working directory.
+
+When the UI test runs, it prints a `SHOPEE_UI_EVIDENCE=...` JSON line to pytest stdout with the
+final page title, URL, clicked texts, matched checks, and screenshot path.
+
 ## Invocation
 
 Start the service as usual, then call the registered agent:

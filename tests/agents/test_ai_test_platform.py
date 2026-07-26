@@ -149,6 +149,8 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
         "ui": {
             "enabled": True,
             "storage_state_path": ".secrets/shopee_space_storage_state.json",
+            "screenshot_path": "shopee_space_slow_query.png",
+            "click_texts": ["Slow Query"],
         },
     }
     inputs = PlatformInputs(
@@ -169,6 +171,9 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
     assert "test_shopee_space_url_shape" in script
     assert "test_authenticated_shopee_space_slow_query_ui" in script
     assert "playwright.sync_api" in script
+    assert "SHOPEE_UI_EVIDENCE=" in script
+    assert "page.screenshot" in script
+    assert "click_texts" in script
     validate_script_against_safety(script, inputs.test_config)
 
 
