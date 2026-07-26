@@ -20,6 +20,12 @@ from testing_adapters.shopee_space import (
     is_shopee_space_config,
     summarize_shopee_space_config,
 )
+from testing_adapters.shopee_dts import (
+    build_shopee_dts_cases,
+    generate_shopee_dts_pytest_script,
+    is_shopee_dts_config,
+    summarize_shopee_dts_config,
+)
 
 
 class AITestPlatformError(ValueError):
@@ -245,6 +251,8 @@ def summarize_openapi(openapi: dict[str, Any]) -> str:
 def summarize_real_platform(platform_config: dict[str, Any]) -> str:
     if not platform_config:
         return ""
+    if is_shopee_dts_config(platform_config):
+        return summarize_shopee_dts_config(platform_config)
     if is_shopee_space_config(platform_config):
         return summarize_shopee_space_config(platform_config)
     return f"platform={platform_config.get('platform', 'unknown')}"
@@ -345,6 +353,8 @@ def generate_offline_test_cases(inputs: TestPlatformInputs) -> list[dict[str, An
         )
     if is_shopee_space_config(inputs.platform_config):
         cases.extend(build_shopee_space_cases(inputs.platform_config))
+    if is_shopee_dts_config(inputs.platform_config):
+        cases.extend(build_shopee_dts_cases(inputs.platform_config))
     if not cases:
         cases.append(
             {
@@ -367,7 +377,10 @@ def generate_offline_review(
 ) -> dict[str, Any]:
     missing_points: list[dict[str, str]] = []
     categories = {str(case.get("category")) for case in test_cases}
-    if not inputs.openapi:
+    supported_platform_adapter = is_shopee_space_config(
+        inputs.platform_config
+    ) or is_shopee_dts_config(inputs.platform_config)
+    if not inputs.openapi and not supported_platform_adapter:
         missing_points.append(
             {
                 "severity": "high",
@@ -399,21 +412,36 @@ def generate_offline_review(
                 "suggestion": "Add historical bug records to improve regression targeting",
             }
         )
-    if inputs.platform_config and not is_shopee_space_config(inputs.platform_config):
+    if (
+        inputs.platform_config
+        and not is_shopee_space_config(inputs.platform_config)
+        and not is_shopee_dts_config(inputs.platform_config)
+    ):
         missing_points.append(
             {
                 "severity": "medium",
                 "finding": "Real-platform config is present but no adapter matched it",
-                "suggestion": "Add a platform adapter or set platform=shopee_space",
+                "suggestion": "Add a platform adapter or set platform=shopee_space/shopee_dts",
             }
         )
-    score = 90 if not missing_points else 70
+    severities = {item["severity"] for item in missing_points}
+    if not missing_points:
+        score = 90
+    elif severities <= {"low"}:
+        score = 85
+    else:
+        score = 70
     generation_scope = "API contract, negative, and regression"
     if is_shopee_space_config(inputs.platform_config):
         generation_scope = "real-platform smoke, reachability, and handoff"
         ui_config = inputs.platform_config.get("ui", {})
         if isinstance(ui_config, dict) and ui_config.get("enabled"):
             generation_scope = "real-platform smoke, reachability, and authenticated UI"
+    if is_shopee_dts_config(inputs.platform_config):
+        generation_scope = (
+            "DTS/SPDB entry gates, migration-risk matrix, reachability, "
+            "fixture validation, and authenticated UI handoff"
+        )
     return {
         "score": score,
         "coverage_summary": (
@@ -479,6 +507,8 @@ def test_regression_guard_{bug_index}():
         )
     if is_shopee_space_config(inputs.platform_config):
         test_functions.append(generate_shopee_space_pytest_script(inputs.platform_config))
+    if is_shopee_dts_config(inputs.platform_config):
+        test_functions.append(generate_shopee_dts_pytest_script(inputs.platform_config))
     if not test_functions:
         test_functions.append(
             """
@@ -945,6 +975,12 @@ def build_markdown_report(
     ui_evidence_blocks = _format_prefixed_json_lines(
         runner_result.stdout, "SHOPEE_UI_EVIDENCE="
     )
+    dts_ui_evidence_blocks = _format_prefixed_json_lines(
+        runner_result.stdout, "SHOPEE_DTS_UI_EVIDENCE="
+    )
+    evidence_blocks = "\n\n".join(
+        block for block in [ui_evidence_blocks, dts_ui_evidence_blocks] if block
+    )
     return f"""# AI Test Agent Report
 
 Generated at: {generated_at}
@@ -983,7 +1019,7 @@ Pytest was {runner_status}.
 
 ## UI evidence
 
-{ui_evidence_blocks or "No UI evidence was emitted."}
+{evidence_blocks or "No UI evidence was emitted."}
 """
 
 

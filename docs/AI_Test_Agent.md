@@ -65,8 +65,10 @@ The mock server is intentionally simple, but it is not a pure 200-response stub:
 
 ## Real-platform adapter mode
 
-The agent can also generate safe smoke tests for a real test platform. The first supported
-adapter is `shopee_space`, intended for Shopee Space RDS page validation.
+The agent can also generate safe smoke tests for a real test platform. Supported adapters:
+
+- `shopee_space`: Shopee Space RDS page validation.
+- `shopee_dts`: DTS/SPDB release-ticket validation and migration-risk case generation.
 
 Example:
 
@@ -120,6 +122,35 @@ When the UI test runs, it prints a `SHOPEE_UI_EVIDENCE=...` JSON line to pytest 
 final page title, URL, clicked texts, matched checks, remaining loading texts, console errors,
 failed requests, bad HTTP responses, and screenshot path.
 
+### DTS/SPDB release-ticket example
+
+`examples/shopee-dts-spdb` demonstrates a more business-specific adapter for the release ticket
+“DTS 支持 SPDB 迁移功能提测”. It maps the ticket scope into a DTS migration test matrix:
+
+- release gate checkout: Jira, branch, image, MR, coverage, unit/smoke pass rate, code scan;
+- environment entry checks for QA/liveish/live job-management URLs;
+- SPDB syntax coverage for compressed columns, no-primary-key tables,
+  `default(unix_timestamp())`, CTAS, zero datetime, and functional array-cast index;
+- full migration consistency checks with row count/checksum/sample rows;
+- incremental/retry/negative/report handoff cases for work that needs real source/target DBs.
+
+Run it locally:
+
+```bash
+python scripts/run_ai_test_agent_demo.py \
+  --requirements-path examples/shopee-dts-spdb/requirements.md \
+  --test-config-path examples/shopee-dts-spdb/test_config.json \
+  --platform-config-path examples/shopee-dts-spdb/platform_config.json \
+  --output-dir .agent_runs/shopee-dts-spdb \
+  --execute-tests \
+  --no-dry-run
+```
+
+By default this remains safe: the generated pytest only performs `GET` reachability checks and
+fixture/config validation. The actual DTS job creation and database consistency checks are emitted
+as explicit handoff cases until `spdb_source_dsn`, `target_dsn`, and `migration_job_id` are
+configured.
+
 ## Invocation
 
 Start the service as usual, then call the registered agent:
@@ -169,7 +200,7 @@ Generated assets:
 
 Generated Python is validated before it is written and executed. The safety gate checks:
 
-- dangerous imports such as `os`, `subprocess`, `shutil`, `socket`, and `pathlib`,
+- dangerous imports such as `os`, `subprocess`, `shutil`, and `socket`,
 - dangerous calls such as `eval`, `exec`, `open`, process execution, and file deletion,
 - blocked URL paths from `test_config.safety.block_paths`, and
 - allowed HTTP methods from `test_config.safety.allow_methods`.

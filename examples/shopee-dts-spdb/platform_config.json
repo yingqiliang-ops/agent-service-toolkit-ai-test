@@ -1,0 +1,69 @@
+{
+  "platform": "shopee_dts",
+  "feature": "DTS supports SPDB migration",
+  "ticket_key": "SAI-11542",
+  "ticket_url": "https://confluence.shopee.io/pages/viewpage.action?pageId=3181828038",
+  "td_url": "https://docs.google.com/spreadsheets/d/1nkk8C29IjZBWQu8FzwGztyzl1XQuQZxfYUwLFDMGiVA/edit?gid=2096415963#gid=2096415963",
+  "repository": "https://git.garena.com/shopee/platform/dts",
+  "branch": "bugfix-support-spdb-issue",
+  "image": "harbor.shopeemobile.com/dts/dts-transfer:bugfix-support-spdb-issue-260507-35946db",
+  "mrs": [
+    "https://git.garena.com/shopee/platform/dts/-/merge_requests/553",
+    "https://git.garena.com/shopee/platform/dts/-/merge_requests/724"
+  ],
+  "target_urls": {
+    "qa": "https://space.test.shopee.io/console/rds/job_management/sg/test",
+    "liveish": "https://space.shopee.io/dts/livetest/job_management/sg/live",
+    "live": "https://space.shopee.io/console/rds/job_management/sg/live"
+  },
+  "allowed_status_codes": [200, 301, 302, 401, 403],
+  "require_authenticated": false,
+  "fail_on_network_error": false,
+  "quality_gates": [
+    {
+      "name": "incremental_unit_test_coverage",
+      "expected": ">=70%",
+      "actual": "70%"
+    },
+    {
+      "name": "unit_test_success_rate",
+      "expected": "100%",
+      "actual": "100%"
+    },
+    {
+      "name": "smoke_test_success_rate",
+      "expected": "100%",
+      "actual": "100%"
+    },
+    {
+      "name": "automation_test_success_rate",
+      "expected": "N/A",
+      "actual": "not provided"
+    },
+    {
+      "name": "code_scan_blocker_critical",
+      "expected": "0",
+      "actual": "0"
+    }
+  ],
+  "migration_scope": [
+    "compressed_column",
+    "no_primary_key",
+    "default_unix_timestamp",
+    "ctas",
+    "zero_datetime",
+    "array_cast_functional_index"
+  ],
+  "ui": {
+    "enabled": false,
+    "target_url": "https://space.test.shopee.io/console/rds/job_management/sg/test",
+    "storage_state_path": ".secrets/shopee_space_storage_state.json",
+    "headless": true,
+    "timeout_ms": 15000,
+    "screenshot_path": "shopee_dts_spdb_job_management.png",
+    "wait_until_text_absent": ["Loading"],
+    "expected_url_contains": ["job_management", "sg", "test"],
+    "expected_texts": [],
+    "required_selectors": []
+  }
+}

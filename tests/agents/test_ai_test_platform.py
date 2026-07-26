@@ -180,6 +180,64 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
     validate_script_against_safety(script, inputs.test_config)
 
 
+def test_shopee_dts_adapter_generates_spdb_cases_and_script():
+    platform_config = {
+        "platform": "shopee_dts",
+        "ticket_key": "SAI-11542",
+        "branch": "bugfix-support-spdb-issue",
+        "image": (
+            "harbor.shopeemobile.com/dts/dts-transfer:"
+            "bugfix-support-spdb-issue-260507-35946db"
+        ),
+        "mrs": [
+            "https://git.garena.com/shopee/platform/dts/-/merge_requests/553",
+            "https://git.garena.com/shopee/platform/dts/-/merge_requests/724",
+        ],
+        "target_urls": {
+            "qa": "https://space.test.shopee.io/console/rds/job_management/sg/test",
+            "liveish": "https://space.shopee.io/dts/livetest/job_management/sg/live",
+            "live": "https://space.shopee.io/console/rds/job_management/sg/live",
+        },
+        "migration_scope": [
+            "compressed_column",
+            "no_primary_key",
+            "default_unix_timestamp",
+            "ctas",
+            "zero_datetime",
+            "array_cast_functional_index",
+        ],
+        "ui": {
+            "enabled": True,
+            "storage_state_path": ".secrets/shopee_space_storage_state.json",
+        },
+    }
+    inputs = PlatformInputs(
+        requirement="DTS supports SPDB migration",
+        test_config={"safety": {"allow_methods": ["GET"], "block_paths": []}},
+        platform_config=platform_config,
+        platform_summary=summarize_real_platform(platform_config),
+        offline_mode=True,
+    )
+
+    cases = generate_offline_test_cases(inputs)
+    review = generate_offline_review(cases, inputs)
+    script = generate_offline_pytest_script(inputs)
+
+    assert "platform=shopee_dts" in inputs.platform_summary
+    assert "ticket=SAI-11542" in inputs.platform_summary
+    assert len(cases) >= 20
+    assert any("Compressed column" in case["title"] for case in cases)
+    assert any("CREATE TABLE AS SELECT" in case["title"] for case in cases)
+    assert any("Zero datetime" in case["title"] for case in cases)
+    assert "DTS/SPDB" in review["coverage_summary"]
+    assert "test_shopee_dts_entry_urls_reachable_or_auth_protected" in script
+    assert "test_shopee_dts_sql_fixtures_cover_ticket_syntax" in script
+    assert "SHOPEE_DTS_UI_EVIDENCE=" in script
+    assert "default_unix_timestamp" in script
+    assert "CREATE TABLE spdb_ctas_target AS SELECT" in script
+    validate_script_against_safety(script, inputs.test_config)
+
+
 def test_mock_server_code_rejects_missing_required_fields():
     code = generate_mock_server_code(
         {

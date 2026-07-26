@@ -1,0 +1,21 @@
+{
+  "base_url": "https://space.test.shopee.io",
+  "timeouts": {
+    "request_seconds": 10,
+    "pytest_seconds": 60
+  },
+  "variables": {
+    "spdb_source_dsn": "",
+    "target_dsn": "",
+    "migration_job_id": ""
+  },
+  "safety": {
+    "dry_run": true,
+    "allow_methods": ["GET"],
+    "block_paths": [
+      "/admin",
+      "/payment",
+      "/billing"
+    ]
+  }
+}
