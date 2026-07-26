@@ -14,5 +14,4 @@ The first real-platform validation focuses on safe smoke checks:
 - verify that the environment is `live`;
 - verify that the selected active tab is `slow-query`;
 - verify that the Confluence ticket and target page are reachable or protected by authentication;
-- mark authenticated business assertions as handoff until a logged-in UI adapter is connected.
-
+- run authenticated UI validation when a Playwright storage state is available.

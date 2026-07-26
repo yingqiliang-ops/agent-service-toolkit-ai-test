@@ -1,4 +1,3 @@
-import json
 import urllib.parse
 from typing import Any
 
@@ -27,6 +26,10 @@ def summarize_shopee_space_config(platform_config: dict[str, Any]) -> str:
         f"active_tab={target.get('active_tab') or 'unknown'}",
         f"name={target.get('name') or 'unknown'}",
     ]
+    ui_config = _ui_config(platform_config)
+    if ui_config:
+        ui_state = "enabled" if ui_config.get("enabled") else "disabled"
+        parts.append(f"ui_adapter={ui_state}")
     ticket_url = platform_config.get("ticket_url")
     if ticket_url:
         parts.append(f"ticket_url={ticket_url}")
@@ -58,7 +61,8 @@ def parse_shopee_space_target(platform_config: dict[str, Any]) -> dict[str, Any]
 
 def build_shopee_space_cases(platform_config: dict[str, Any]) -> list[dict[str, Any]]:
     target = parse_shopee_space_target(platform_config)
-    return [
+    ui_config = _ui_config(platform_config)
+    cases = [
         {
             "title": "Shopee Space target URL matches the requested RDS environment",
             "priority": "P0",
@@ -93,25 +97,53 @@ def build_shopee_space_cases(platform_config: dict[str, Any]) -> list[dict[str, 
             "expected_result": "The ticket returns success, redirect, or an auth-required status",
             "assertions": ["Status code is in the configured allow-list"],
         },
-        {
-            "title": "Authenticated RDS slow-query validation handoff",
-            "priority": "P1",
-            "category": "real_platform_handoff",
-            "preconditions": [
-                "An authenticated browser/session adapter is available",
-                "The release ticket's exact business assertions are loaded",
-            ],
-            "steps": [
-                "Open the Shopee Space RDS database detail page",
-                "Switch to the configured slow-query tab",
-                "Validate table visibility, filters, pagination, and data consistency",
-            ],
-            "expected_result": "The slow-query page satisfies the release ticket assertions",
-            "assertions": [
-                "This case is generated as a handoff until authenticated UI hooks are configured"
-            ],
-        },
     ]
+    if ui_config.get("enabled"):
+        cases.append(
+            {
+                "title": "Authenticated Shopee Space slow-query UI validation",
+                "priority": "P0",
+                "category": "real_platform_ui",
+                "preconditions": [
+                    "Playwright is installed",
+                    "An authenticated storage_state JSON file is configured",
+                    "Network access to Shopee Space is available",
+                ],
+                "steps": [
+                    "Launch Chromium with the authenticated storage state",
+                    "Open the configured RDS database detail page",
+                    "Verify the URL, configured visible texts, and required selectors",
+                ],
+                "expected_result": "The authenticated slow-query page loads as expected",
+                "assertions": [
+                    f"Current URL contains {target.get('active_tab') or 'slow-query'}",
+                    "Configured UI evidence is visible",
+                ],
+            }
+        )
+    else:
+        cases.append(
+            {
+                "title": "Authenticated RDS slow-query validation handoff",
+                "priority": "P1",
+                "category": "real_platform_handoff",
+                "preconditions": [
+                    "An authenticated browser/session adapter is available",
+                    "The release ticket's exact business assertions are loaded",
+                ],
+                "steps": [
+                    "Open the Shopee Space RDS database detail page",
+                    "Switch to the configured slow-query tab",
+                    "Validate table visibility, filters, pagination, and data consistency",
+                ],
+                "expected_result": "The slow-query page satisfies the release ticket assertions",
+                "assertions": [
+                    "This case is generated as a handoff until authenticated UI "
+                    "hooks are configured"
+                ],
+            }
+        )
+    return cases
 
 
 def generate_shopee_space_pytest_script(platform_config: dict[str, Any]) -> str:
@@ -123,16 +155,19 @@ def generate_shopee_space_pytest_script(platform_config: dict[str, Any]) -> str:
         allowed_status_codes = DEFAULT_ALLOWED_STATUS_CODES
     require_authenticated = bool(platform_config.get("require_authenticated", False))
     fail_on_network_error = bool(platform_config.get("fail_on_network_error", False))
-    target_json = json.dumps(target, ensure_ascii=False, indent=2)
-    status_json = json.dumps(allowed_status_codes)
+    ui_config = _ui_config(platform_config)
+    target_literal = repr(target)
+    status_literal = repr(allowed_status_codes)
+    ui_literal = repr(ui_config)
     return f'''
 from urllib.parse import parse_qs, urlparse
 
 
-SHOPEE_SPACE_TARGET = {target_json}
-SHOPEE_ALLOWED_STATUS_CODES = {status_json}
+SHOPEE_SPACE_TARGET = {target_literal}
+SHOPEE_ALLOWED_STATUS_CODES = {status_literal}
 SHOPEE_REQUIRE_AUTHENTICATED = {require_authenticated!r}
 SHOPEE_FAIL_ON_NETWORK_ERROR = {fail_on_network_error!r}
+SHOPEE_UI_CONFIG = {ui_literal}
 
 
 def test_shopee_space_url_shape():
@@ -178,10 +213,52 @@ def test_confluence_ticket_reachable_or_auth_protected():
     assert response.status_code in SHOPEE_ALLOWED_STATUS_CODES
 
 
-def test_authenticated_rds_slow_query_validation_handoff():
-    pytest.skip(
-        "Requires authenticated Shopee Space UI adapter and release-ticket assertions"
+def test_authenticated_shopee_space_slow_query_ui():
+    if not SHOPEE_UI_CONFIG.get("enabled"):
+        pytest.skip("Shopee Space authenticated UI adapter is not enabled")
+    storage_state_path = SHOPEE_UI_CONFIG.get("storage_state_path")
+    if not storage_state_path:
+        pytest.skip("No Playwright storage_state_path configured")
+
+    playwright_api = pytest.importorskip("playwright.sync_api")
+    timeout_ms = int(SHOPEE_UI_CONFIG.get("timeout_ms", 15000))
+    expected_url_contains = SHOPEE_UI_CONFIG.get(
+        "expected_url_contains",
+        [SHOPEE_SPACE_TARGET["active_tab"], SHOPEE_SPACE_TARGET["database_id"]],
     )
+    expected_texts = SHOPEE_UI_CONFIG.get("expected_texts", [])
+    required_selectors = SHOPEE_UI_CONFIG.get("required_selectors", [])
+
+    with playwright_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            headless=bool(SHOPEE_UI_CONFIG.get("headless", True))
+        )
+        try:
+            context = browser.new_context(storage_state=storage_state_path)
+        except Exception as exc:
+            browser.close()
+            pytest.skip("Could not load Playwright storage_state_path: " + str(exc))
+        page = context.new_page()
+        try:
+            page.goto(
+                SHOPEE_SPACE_TARGET["site_url"],
+                wait_until="domcontentloaded",
+                timeout=timeout_ms,
+            )
+            try:
+                page.wait_for_load_state("networkidle", timeout=timeout_ms)
+            except Exception:
+                pass
+            current_url = page.url
+            for fragment in expected_url_contains:
+                assert str(fragment) in current_url
+            for text in expected_texts:
+                assert page.get_by_text(str(text), exact=False).count() > 0
+            for selector in required_selectors:
+                assert page.locator(str(selector)).count() > 0
+        finally:
+            context.close()
+            browser.close()
 '''.strip() + "\n"
 
 
@@ -198,3 +275,8 @@ def _extract_database_id(path: str) -> str:
     if index + 1 >= len(parts):
         return ""
     return parts[index + 1]
+
+
+def _ui_config(platform_config: dict[str, Any]) -> dict[str, Any]:
+    ui_config = platform_config.get("ui", {})
+    return ui_config if isinstance(ui_config, dict) else {}

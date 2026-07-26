@@ -5,6 +5,15 @@
   "allowed_status_codes": [200, 301, 302, 401, 403],
   "require_authenticated": false,
   "fail_on_network_error": false,
+  "ui": {
+    "enabled": true,
+    "storage_state_path": ".secrets/shopee_space_storage_state.json",
+    "headless": true,
+    "timeout_ms": 20000,
+    "expected_url_contains": ["5231404", "activeTab=slow-query"],
+    "expected_texts": [],
+    "required_selectors": []
+  },
   "expected": {
     "database_id": "5231404",
     "env": "live",

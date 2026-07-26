@@ -146,6 +146,10 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
             "env": "live",
             "active_tab": "slow-query",
         },
+        "ui": {
+            "enabled": True,
+            "storage_state_path": ".secrets/shopee_space_storage_state.json",
+        },
     }
     inputs = PlatformInputs(
         requirement="validate RDS slow query page",
@@ -159,9 +163,12 @@ def test_shopee_space_adapter_generates_real_platform_cases_and_script():
     script = generate_offline_pytest_script(inputs)
 
     assert "database_id=5231404" in inputs.platform_summary
+    assert "ui_adapter=enabled" in inputs.platform_summary
     assert any(case["category"] == "real_platform" for case in cases)
+    assert any(case["category"] == "real_platform_ui" for case in cases)
     assert "test_shopee_space_url_shape" in script
-    assert "test_authenticated_rds_slow_query_validation_handoff" in script
+    assert "test_authenticated_shopee_space_slow_query_ui" in script
+    assert "playwright.sync_api" in script
     validate_script_against_safety(script, inputs.test_config)
 
 

@@ -412,6 +412,9 @@ def generate_offline_review(
     generation_scope = "API contract, negative, and regression"
     if is_shopee_space_config(inputs.platform_config):
         generation_scope = "real-platform smoke, reachability, and handoff"
+        ui_config = inputs.platform_config.get("ui", {})
+        if isinstance(ui_config, dict) and ui_config.get("enabled"):
+            generation_scope = "real-platform smoke, reachability, and authenticated UI"
     return {
         "score": score,
         "coverage_summary": (

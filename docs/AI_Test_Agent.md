@@ -85,11 +85,27 @@ requires an authenticated business adapter:
 
 - URL and query-shape validation runs locally.
 - Confluence and Shopee Space reachability checks use safe `GET` requests.
-- Authenticated UI/business assertions are emitted as explicit handoff tests until a logged-in
-  browser/session adapter is connected.
+- Authenticated UI/business assertions run through an optional Playwright storage-state adapter.
+  If Playwright or the storage state file is missing, the UI test is explicitly skipped.
 
 This prevents the agent from pretending it has verified business state that requires company
 login, fixtures, database state, or workflow-specific setup.
+
+To enable authenticated UI validation, first export a local Playwright storage state:
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python scripts/export_shopee_space_storage_state.py
+```
+
+The script opens Shopee Space in a visible browser. Log in manually, wait for the target page to
+load, then press Enter in the terminal. The storage state is saved under `.secrets/`, which is
+ignored by git.
+
+After that, rerun the real-platform demo. The generated pytest will open the authenticated RDS
+page and validate configured URL fragments, visible texts, and selectors from
+`platform_config.json`.
 
 ## Invocation
 
