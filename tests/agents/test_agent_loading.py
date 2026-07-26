@@ -41,6 +41,12 @@ class TestAgentLoading:
         agent = get_agent("chatbot")
         assert agent is not None
 
+    def test_ai_test_agent_registered(self):
+        """Test the AI test development agent is available in the registry."""
+        agent = get_agent("ai-test-agent")
+        assert agent is not None
+        assert "test" in agents["ai-test-agent"].description.lower()
+
     def test_get_agent_lazy_agent_not_loaded(self):
         """Test getting a lazy agent that hasn't been loaded."""
         mock_agent = Mock(spec=LazyLoadingAgent)

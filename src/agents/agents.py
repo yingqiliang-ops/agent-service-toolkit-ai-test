@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.pregel import Pregel
 
+from agents.ai_test_agent import ai_test_agent
 from agents.bg_task_agent.bg_task_agent import bg_task_agent
 from agents.chatbot import chatbot
 from agents.command_agent import command_agent
@@ -32,6 +33,13 @@ class Agent:
 
 
 agents: dict[str, Agent] = {
+    "ai-test-agent": Agent(
+        description=(
+            "An AI test development agent that turns requirements into test cases, "
+            "reviews coverage gaps, and generates pytest scripts."
+        ),
+        graph_like=ai_test_agent,
+    ),
     "chatbot": Agent(description="A simple chatbot.", graph_like=chatbot),
     "research-assistant": Agent(
         description="A research assistant with web search and calculator.",

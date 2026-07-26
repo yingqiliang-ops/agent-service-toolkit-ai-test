@@ -1,0 +1,19 @@
+{
+  "bugs": [
+    {
+      "id": "BUG-101",
+      "title": "Locked account can still login with the correct password",
+      "module": "login",
+      "root_cause": "Lock-state check happened after password verification",
+      "regression_case": "Verify correct password is rejected while the account is locked"
+    },
+    {
+      "id": "BUG-118",
+      "title": "Failed-attempt counter is not reset after successful login",
+      "module": "login",
+      "root_cause": "Counter cleanup was missing in the success branch",
+      "regression_case": "Verify a successful login resets failed attempts to zero"
+    }
+  ]
+}
+

@@ -1,0 +1,20 @@
+{
+  "base_url": "http://localhost:8000",
+  "auth": {
+    "type": "none"
+  },
+  "timeouts": {
+    "request_seconds": 10,
+    "pytest_seconds": 60
+  },
+  "variables": {
+    "valid_user": "test_user",
+    "valid_password": "correct_password",
+    "invalid_password": "wrong_password"
+  },
+  "safety": {
+    "dry_run": true,
+    "allow_methods": ["GET", "POST"],
+    "block_paths": ["/admin", "/payment", "/billing"]
+  }
+}

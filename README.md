@@ -61,6 +61,7 @@ docker compose watch
 1. **Asynchronous Design**: Utilizes async/await for efficient handling of concurrent requests.
 1. **Content Moderation**: Implements Safeguard for content moderation (requires Groq API key).
 1. **RAG Agent**: A basic RAG agent implementation using ChromaDB - see [docs](docs/RAG_Assistant.md).
+1. **AI Test Agent**: A test-development workflow that generates test cases, reviews coverage gaps, drafts pytest scripts, emits mock servers, and summarizes JUnit results - see [docs](docs/AI_Test_Agent.md).
 1. **Feedback Mechanism**: Includes a star-based feedback system integrated with LangSmith.
 1. **Docker Support**: Includes Dockerfiles and a docker compose file for easy development and deployment.
 1. **Testing**: Includes robust unit and integration tests for the full repo.
@@ -96,6 +97,7 @@ The repository is structured as follows:
 - [Setting up Ollama](docs/Ollama.md)
 - [Setting up VertexAI](docs/VertexAI.md)
 - [Setting up RAG with ChromaDB](docs/RAG_Assistant.md)
+- [Using the AI Test Agent](docs/AI_Test_Agent.md)
 
 ### Building or customizing your own agent
 

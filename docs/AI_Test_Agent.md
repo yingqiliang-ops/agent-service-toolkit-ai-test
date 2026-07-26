@@ -1,0 +1,123 @@
+# AI Test Agent
+
+The AI Test Agent is an example LangGraph workflow for test-development tasks. It turns a natural-language requirement plus optional project files into:
+
+1. structured test cases,
+2. a QA review with missing coverage points, and
+3. a pytest/httpx script,
+4. generated test assets on disk,
+5. an optional pytest run, and
+6. a report that includes historical regression matches and JUnit XML results.
+
+This example is intentionally small enough to understand quickly, but it demonstrates a production-friendly pattern: split an LLM task into typed, reviewable graph nodes instead of asking one prompt to produce everything at once.
+
+## Workflow
+
+```text
+User requirement / requirements.md / OpenAPI / test_config / historical_bugs
+→ prepare_input
+→ generate_test_cases
+→ review_test_cases
+→ generate_pytest_script
+→ persist_and_optionally_run_tests
+→ compose_final_response
+```
+
+## Why this pattern is useful
+
+Testing work usually has a quality gate before automation. This agent mirrors that workflow:
+
+- `generate_test_cases` drafts the suite.
+- `review_test_cases` acts like a QA lead and checks coverage gaps.
+- `generate_pytest_script` only runs after the review state is available.
+
+The graph state keeps the intermediate artifacts structured, which makes the workflow easier to inspect, test, and extend.
+
+## Input files
+
+The agent is deliberately scoped to HTTP API testing. It does not claim to know an arbitrary product by magic. For executable output, provide:
+
+- `requirements_path`: a Markdown file describing business rules and risk scenarios.
+- `openapi_path`: an OpenAPI JSON/YAML file describing endpoints.
+- `test_config_path`: a JSON/YAML file containing `base_url`, test variables, timeouts, and safety rules.
+- `historical_bugs_path`: an optional JSON/YAML file with historical defects for regression memory.
+- `output_dir`: where generated assets should be written.
+- `execute_tests`: whether the pytest runner may execute the generated script.
+- `use_mock_server`: whether to start the generated FastAPI mock server during execution.
+- `offline_mode`: whether to use deterministic rule-based generation instead of an LLM.
+
+The runner is safe by default: `test_config.safety.dry_run` should be `true` unless you explicitly want execution.
+
+See [`examples/ai-test-agent`](../examples/ai-test-agent) for a complete input set.
+
+## Offline generation strategy
+
+When `offline_mode` is enabled, the agent uses deterministic rules instead of an LLM:
+
+- one contract test for each OpenAPI operation,
+- negative tests for missing `requestBody.required` fields,
+- regression guard cases from matched historical bugs,
+- a local FastAPI mock server generated from OpenAPI routes, and
+- JUnit parsing after pytest execution.
+
+The mock server is intentionally simple, but it is not a pure 200-response stub: for write operations, it checks required JSON fields and returns a documented 4xx status when required fields are missing.
+
+## Invocation
+
+Start the service as usual, then call the registered agent:
+
+```bash
+curl -X POST http://localhost:8080/ai-test-agent/invoke \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "Generate API tests for the login lock requirement.",
+    "agent_config": {
+      "requirements_path": "examples/ai-test-agent/requirements.md",
+      "openapi_path": "examples/ai-test-agent/openapi.json",
+      "test_config_path": "examples/ai-test-agent/test_config.json",
+      "historical_bugs_path": "examples/ai-test-agent/historical_bugs.json",
+      "output_dir": ".agent_runs/login-lock-demo",
+      "execute_tests": false,
+      "use_mock_server": false,
+      "offline_mode": false
+    }
+  }'
+```
+
+For a local demo that does not require an LLM API key, set `offline_mode: true`. To execute against the generated mock server, also set `execute_tests: true`, `use_mock_server: true`, and change `test_config.safety.dry_run` to `false`.
+
+You can also run the whole offline path without starting the service:
+
+```bash
+python scripts/run_ai_test_agent_demo.py \
+  --execute-tests \
+  --use-mock-server \
+  --no-dry-run
+```
+
+This command loads the example requirement, OpenAPI, test config, and historical bugs; generates test cases and a pytest script; starts a local FastAPI mock server; executes pytest; parses JUnit XML; and writes the report under `.agent_runs/offline-demo`.
+
+Generated assets:
+
+- `test_cases.json`
+- `review.json`
+- `generated_test.py`
+- `mock_server.py`
+- `runner_result.json`
+- `runner_junit.xml` when pytest executes
+- `test_report.md`
+
+## Safety gate
+
+Generated Python is validated before it is written and executed. The safety gate checks:
+
+- dangerous imports such as `os`, `subprocess`, `shutil`, `socket`, and `pathlib`,
+- dangerous calls such as `eval`, `exec`, `open`, process execution, and file deletion,
+- blocked URL paths from `test_config.safety.block_paths`, and
+- allowed HTTP methods from `test_config.safety.allow_methods`.
+
+## Extension ideas
+
+- Add a scoring rubric specific to API, database, UI, or AI-agent testing.
+- Replace file-based historical bugs with a vector store backed by the repo's long-term memory store.
+- Add richer mock behavior from OpenAPI response examples and schemas.
