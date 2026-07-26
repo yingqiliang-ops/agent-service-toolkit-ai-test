@@ -1,0 +1,19 @@
+{
+  "base_url": "https://space.test.shopee.io",
+  "timeouts": {
+    "request_seconds": 15,
+    "pytest_seconds": 90
+  },
+  "variables": {
+    "site": "rdslivetest",
+    "database_id": "5231404",
+    "env": "live",
+    "active_tab": "slow-query"
+  },
+  "safety": {
+    "dry_run": true,
+    "allow_methods": ["GET"],
+    "block_paths": ["/admin", "/payment", "/billing"]
+  }
+}
+

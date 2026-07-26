@@ -38,7 +38,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--openapi-path",
-        default="examples/ai-test-agent/openapi.json",
+        default=None,
         help="OpenAPI JSON/YAML file.",
     )
     parser.add_argument(
@@ -48,8 +48,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--historical-bugs-path",
-        default="examples/ai-test-agent/historical_bugs.json",
+        default=None,
         help="Historical bugs JSON/YAML file.",
+    )
+    parser.add_argument(
+        "--platform-config-path",
+        default="",
+        help="Optional real-platform adapter config JSON/YAML file.",
     )
     parser.add_argument(
         "--output-dir",
@@ -92,11 +97,20 @@ def build_pytest_prefix(test_config: dict[str, Any]) -> str:
 
 def main() -> int:
     args = parse_args()
+    openapi_path = args.openapi_path
+    if openapi_path is None:
+        openapi_path = "" if args.platform_config_path else "examples/ai-test-agent/openapi.json"
+    historical_bugs_path = args.historical_bugs_path
+    if historical_bugs_path is None:
+        historical_bugs_path = (
+            "" if args.platform_config_path else "examples/ai-test-agent/historical_bugs.json"
+        )
     configurable = {
         "requirements_path": args.requirements_path,
-        "openapi_path": args.openapi_path,
+        "openapi_path": openapi_path,
         "test_config_path": args.test_config_path,
-        "historical_bugs_path": args.historical_bugs_path,
+        "historical_bugs_path": historical_bugs_path,
+        "platform_config_path": args.platform_config_path,
         "output_dir": args.output_dir,
         "execute_tests": args.execute_tests,
         "use_mock_server": args.use_mock_server,
@@ -122,7 +136,8 @@ def main() -> int:
     script_path = output_dir / "generated_test.py"
     mock_server_path = output_dir / "mock_server.py"
     script_path.write_text(pytest_script, encoding="utf-8")
-    mock_server_path.write_text(generate_mock_server_code(inputs.openapi), encoding="utf-8")
+    if inputs.openapi:
+        mock_server_path.write_text(generate_mock_server_code(inputs.openapi), encoding="utf-8")
 
     runner_result: RunnerResult = run_pytest_if_allowed(
         script_path,
@@ -140,21 +155,17 @@ def main() -> int:
         inputs=inputs,
     )
 
-    print(
-        json.dumps(
-            {
-                "output_dir": str(output_dir),
-                "executed": runner_result.executed,
-                "exit_code": runner_result.exit_code,
-                "junit_summary": runner_result.junit_summary,
-                "report": str(asset_paths["report"]),
-                "pytest_script": str(asset_paths["pytest_script"]),
-                "mock_server": str(asset_paths.get("mock_server", mock_server_path)),
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-    )
+    summary = {
+        "output_dir": str(output_dir),
+        "executed": runner_result.executed,
+        "exit_code": runner_result.exit_code,
+        "junit_summary": runner_result.junit_summary,
+        "report": str(asset_paths["report"]),
+        "pytest_script": str(asset_paths["pytest_script"]),
+    }
+    if "mock_server" in asset_paths:
+        summary["mock_server"] = str(asset_paths["mock_server"])
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
     return int(runner_result.exit_code or 0)
 
 

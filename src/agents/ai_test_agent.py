@@ -100,6 +100,11 @@ async def generate_test_cases(state: AgentState, config: RunnableConfig) -> Agen
         if platform_inputs.regression_matches
         else ""
     )
+    platform_section = (
+        f"\nReal platform target:\n{platform_inputs.platform_summary}\n"
+        if platform_inputs.platform_summary
+        else ""
+    )
     result: TestCaseCollection = await structured_model.ainvoke(
         [
             SystemMessage(
@@ -116,7 +121,8 @@ async def generate_test_cases(state: AgentState, config: RunnableConfig) -> Agen
                     f"Requirement:\n{state['requirement']}\n"
                     f"{api_doc_section}"
                     f"{openapi_section}"
-                    f"{regression_section}\n"
+                    f"{regression_section}"
+                    f"{platform_section}\n"
                     "Return only structured test cases."
                 )
             ),
@@ -188,6 +194,8 @@ async def generate_pytest_script(state: AgentState, config: RunnableConfig) -> A
                     f"Requirement:\n{state['requirement']}\n\n"
                     f"API documentation:\n{api_doc}\n\n"
                     f"OpenAPI operation summary:\n{platform_inputs.openapi_summary}\n\n"
+                    f"Real platform target:\n{platform_inputs.platform_summary}\n\n"
+                    f"Real platform config:\n{platform_inputs.platform_config}\n\n"
                     f"Test configuration:\n{test_config}\n\n"
                     f"Test cases:\n{state['test_cases']}\n\n"
                     f"Review result:\n{state['review_result']}\n"
@@ -306,6 +314,7 @@ async def compose_final_response(state: AgentState, config: RunnableConfig) -> A
         f"- {bug.get('id', 'historical-bug')}: {bug.get('title') or bug.get('summary')}"
         for bug in platform_inputs.regression_matches
     )
+    platform_summary = platform_inputs.platform_summary or "No real-platform adapter configured."
     assets = "\n".join(f"- {name}: `{path}`" for name, path in state["asset_paths"].items())
     runner = state["runner_result"]
     runner_line = (
@@ -336,6 +345,10 @@ async def compose_final_response(state: AgentState, config: RunnableConfig) -> A
 ### Historical regression memory
 
 {regression_matches or "- No related historical bugs found."}
+
+### Real platform target
+
+{platform_summary}
 
 ### Runner
 

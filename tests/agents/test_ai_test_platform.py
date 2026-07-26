@@ -17,6 +17,7 @@ from ai_test_platform import (
     platform_inputs_to_state,
     run_pytest_if_allowed,
     summarize_openapi,
+    summarize_real_platform,
     validate_script_against_safety,
     write_test_assets,
 )
@@ -130,6 +131,40 @@ def test_offline_generation_creates_contract_case_and_script():
     assert "pytest.skip('BUG-1: lock bypass')" in script
 
 
+def test_shopee_space_adapter_generates_real_platform_cases_and_script():
+    platform_config = {
+        "platform": "shopee_space",
+        "ticket_url": "https://confluence.shopee.io/pages/viewpage.action?pageId=3181828038",
+        "site_url": (
+            "https://space.test.shopee.io/console/rdslivetest/livetest/"
+            "database-details/5231404?current=1&pageSize=10&tab=logical&"
+            "name=0724&env=live&activeTab=slow-query"
+        ),
+        "allowed_status_codes": [200, 301, 302, 401, 403],
+        "expected": {
+            "database_id": "5231404",
+            "env": "live",
+            "active_tab": "slow-query",
+        },
+    }
+    inputs = PlatformInputs(
+        requirement="validate RDS slow query page",
+        test_config={"safety": {"allow_methods": ["GET"], "block_paths": []}},
+        platform_config=platform_config,
+        platform_summary=summarize_real_platform(platform_config),
+        offline_mode=True,
+    )
+
+    cases = generate_offline_test_cases(inputs)
+    script = generate_offline_pytest_script(inputs)
+
+    assert "database_id=5231404" in inputs.platform_summary
+    assert any(case["category"] == "real_platform" for case in cases)
+    assert "test_shopee_space_url_shape" in script
+    assert "test_authenticated_rds_slow_query_validation_handoff" in script
+    validate_script_against_safety(script, inputs.test_config)
+
+
 def test_mock_server_code_rejects_missing_required_fields():
     code = generate_mock_server_code(
         {
@@ -189,6 +224,13 @@ def test_validate_script_against_safety_blocks_disallowed_method():
             "client.delete('/users/1')",
             {"safety": {"allow_methods": ["GET", "POST"], "block_paths": []}},
         )
+
+
+def test_validate_script_against_safety_ignores_non_http_get_attribute():
+    validate_script_against_safety(
+        "def test_ok():\n    assert response.headers.get('content-type') == 'application/json'\n",
+        {"safety": {"allow_methods": ["POST"], "block_paths": []}},
+    )
 
 
 def test_validate_script_against_safety_blocks_dangerous_import():

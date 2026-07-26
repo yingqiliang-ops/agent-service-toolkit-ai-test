@@ -14,6 +14,13 @@ from typing import Any
 from uuid import uuid4
 from xml.etree import ElementTree
 
+from testing_adapters.shopee_space import (
+    build_shopee_space_cases,
+    generate_shopee_space_pytest_script,
+    is_shopee_space_config,
+    summarize_shopee_space_config,
+)
+
 
 class AITestPlatformError(ValueError):
     """Raised when AI Test Agent inputs or generated artifacts are invalid."""
@@ -56,6 +63,8 @@ class TestPlatformInputs:
     test_config: dict[str, Any] = field(default_factory=dict)
     historical_bugs: list[dict[str, Any]] = field(default_factory=list)
     regression_matches: list[dict[str, Any]] = field(default_factory=list)
+    platform_config: dict[str, Any] = field(default_factory=dict)
+    platform_summary: str = ""
     output_dir: Path | None = None
     execute_tests: bool = False
     use_mock_server: bool = False
@@ -79,11 +88,13 @@ def load_platform_inputs(
     requirement = _load_requirement(configurable, fallback_requirement)
     openapi = _load_mapping_file(configurable.get("openapi_path"))
     test_config = _load_mapping_file(configurable.get("test_config_path"))
+    platform_config = _load_mapping_file(configurable.get("platform_config_path"))
     historical_bugs = _load_historical_bugs(configurable.get("historical_bugs_path"))
     regression_matches = find_regression_matches(requirement, historical_bugs)
 
     api_doc = str(configurable.get("api_doc") or "")
     openapi_summary = summarize_openapi(openapi)
+    platform_summary = summarize_real_platform(platform_config)
     output_dir = _resolve_output_dir(configurable.get("output_dir"))
     execute_tests = bool(configurable.get("execute_tests", False))
     use_mock_server = bool(configurable.get("use_mock_server", False))
@@ -97,6 +108,8 @@ def load_platform_inputs(
         test_config=test_config,
         historical_bugs=historical_bugs,
         regression_matches=regression_matches,
+        platform_config=platform_config,
+        platform_summary=platform_summary,
         output_dir=output_dir,
         execute_tests=execute_tests,
         use_mock_server=use_mock_server,
@@ -120,6 +133,8 @@ def platform_inputs_from_state(data: dict[str, Any]) -> TestPlatformInputs:
         test_config=dict(data.get("test_config") or {}),
         historical_bugs=list(data.get("historical_bugs") or []),
         regression_matches=list(data.get("regression_matches") or []),
+        platform_config=dict(data.get("platform_config") or {}),
+        platform_summary=str(data.get("platform_summary", "")),
         output_dir=Path(output_dir) if output_dir else None,
         execute_tests=bool(data.get("execute_tests", False)),
         use_mock_server=bool(data.get("use_mock_server", False)),
@@ -228,6 +243,14 @@ def summarize_openapi(openapi: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def summarize_real_platform(platform_config: dict[str, Any]) -> str:
+    if not platform_config:
+        return ""
+    if is_shopee_space_config(platform_config):
+        return summarize_shopee_space_config(platform_config)
+    return f"platform={platform_config.get('platform', 'unknown')}"
+
+
 def find_regression_matches(
     requirement: str, historical_bugs: list[dict[str, Any]], limit: int = 5
 ) -> list[dict[str, Any]]:
@@ -309,6 +332,20 @@ def generate_offline_test_cases(inputs: TestPlatformInputs) -> list[dict[str, An
                     ],
                 }
             )
+    for bug in inputs.regression_matches:
+        cases.append(
+            {
+                "title": f"Regression guard for {bug.get('id', 'historical bug')}",
+                "priority": "P1",
+                "category": "regression",
+                "preconditions": ["Historical bug context is available"],
+                "steps": [str(bug.get("regression_case") or bug.get("title") or bug)],
+                "expected_result": "The historical defect does not reappear",
+                "assertions": ["Regression condition remains fixed"],
+            }
+        )
+    if is_shopee_space_config(inputs.platform_config):
+        cases.extend(build_shopee_space_cases(inputs.platform_config))
     if not cases:
         cases.append(
             {
@@ -321,19 +358,6 @@ def generate_offline_test_cases(inputs: TestPlatformInputs) -> list[dict[str, An
                     "A concrete API test can be produced after interface details are added"
                 ),
                 "assertions": ["Requirement contains observable behavior"],
-            }
-        )
-
-    for bug in inputs.regression_matches:
-        cases.append(
-            {
-                "title": f"Regression guard for {bug.get('id', 'historical bug')}",
-                "priority": "P1",
-                "category": "regression",
-                "preconditions": ["Historical bug context is available"],
-                "steps": [str(bug.get("regression_case") or bug.get("title") or bug)],
-                "expected_result": "The historical defect does not reappear",
-                "assertions": ["Regression condition remains fixed"],
             }
         )
     return cases
@@ -376,12 +400,23 @@ def generate_offline_review(
                 "suggestion": "Add historical bug records to improve regression targeting",
             }
         )
+    if inputs.platform_config and not is_shopee_space_config(inputs.platform_config):
+        missing_points.append(
+            {
+                "severity": "medium",
+                "finding": "Real-platform config is present but no adapter matched it",
+                "suggestion": "Add a platform adapter or set platform=shopee_space",
+            }
+        )
     score = 90 if not missing_points else 70
+    generation_scope = "API contract, negative, and regression"
+    if is_shopee_space_config(inputs.platform_config):
+        generation_scope = "real-platform smoke, reachability, and handoff"
     return {
         "score": score,
         "coverage_summary": (
-            f"Generated {len(test_cases)} deterministic API contract, negative, "
-            "and regression cases from available structured inputs."
+            f"Generated {len(test_cases)} deterministic {generation_scope} "
+            "cases from available structured inputs."
         ),
         "missing_points": missing_points,
         "regression_focus": [
@@ -440,6 +475,8 @@ def test_regression_guard_{bug_index}():
     pytest.skip({skip_reason!r})
 """.strip()
         )
+    if is_shopee_space_config(inputs.platform_config):
+        test_functions.append(generate_shopee_space_pytest_script(inputs.platform_config))
     if not test_functions:
         test_functions.append(
             """
@@ -527,7 +564,7 @@ def validate_script_against_safety(script: str, test_config: dict[str, Any]) -> 
 
     allow_methods = {str(item).lower() for item in safety.get("allow_methods", [])}
     if allow_methods:
-        used_methods = set(re.findall(r"\.(get|post|put|patch|delete)\(", script, re.IGNORECASE))
+        used_methods = _http_methods_used_by_script(script)
         disallowed = {method.lower() for method in used_methods} - allow_methods
         if disallowed:
             raise AITestPlatformError(
@@ -576,6 +613,22 @@ def _ast_call_name(node: ast.AST) -> str:
     if isinstance(node, ast.Subscript):
         return _ast_call_name(node.value)
     return ""
+
+
+def _http_methods_used_by_script(script: str) -> set[str]:
+    tree = ast.parse(script)
+    methods = {"get", "post", "put", "patch", "delete"}
+    used_methods: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        method = node.func.attr.lower()
+        if method not in methods:
+            continue
+        caller = _ast_call_name(node.func.value)
+        if caller in {"client", "httpx"} or caller.endswith(".client"):
+            used_methods.add(method)
+    return used_methods
 
 
 def generate_mock_server_code(openapi: dict[str, Any]) -> str:
@@ -898,6 +951,10 @@ Generated at: {generated_at}
 ## OpenAPI summary
 
 {inputs.openapi_summary or "No OpenAPI file provided."}
+
+## Real platform summary
+
+{inputs.platform_summary or "No real-platform adapter configured."}
 
 ## Generated cases
 

@@ -41,6 +41,7 @@ The agent is deliberately scoped to HTTP API testing. It does not claim to know 
 - `openapi_path`: an OpenAPI JSON/YAML file describing endpoints.
 - `test_config_path`: a JSON/YAML file containing `base_url`, test variables, timeouts, and safety rules.
 - `historical_bugs_path`: an optional JSON/YAML file with historical defects for regression memory.
+- `platform_config_path`: an optional JSON/YAML file for a real-platform adapter.
 - `output_dir`: where generated assets should be written.
 - `execute_tests`: whether the pytest runner may execute the generated script.
 - `use_mock_server`: whether to start the generated FastAPI mock server during execution.
@@ -61,6 +62,34 @@ When `offline_mode` is enabled, the agent uses deterministic rules instead of an
 - JUnit parsing after pytest execution.
 
 The mock server is intentionally simple, but it is not a pure 200-response stub: for write operations, it checks required JSON fields and returns a documented 4xx status when required fields are missing.
+
+## Real-platform adapter mode
+
+The agent can also generate safe smoke tests for a real test platform. The first supported
+adapter is `shopee_space`, intended for Shopee Space RDS page validation.
+
+Example:
+
+```bash
+python scripts/run_ai_test_agent_demo.py \
+  --requirements-path examples/shopee-real-platform/requirements.md \
+  --test-config-path examples/shopee-real-platform/test_config.json \
+  --platform-config-path examples/shopee-real-platform/platform_config.json \
+  --output-dir .agent_runs/shopee-rds-slow-query \
+  --execute-tests \
+  --no-dry-run
+```
+
+The real-platform adapter intentionally separates what can be safely executed from what
+requires an authenticated business adapter:
+
+- URL and query-shape validation runs locally.
+- Confluence and Shopee Space reachability checks use safe `GET` requests.
+- Authenticated UI/business assertions are emitted as explicit handoff tests until a logged-in
+  browser/session adapter is connected.
+
+This prevents the agent from pretending it has verified business state that requires company
+login, fixtures, database state, or workflow-specific setup.
 
 ## Invocation
 

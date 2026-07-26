@@ -1,0 +1,15 @@
+{
+  "platform": "shopee_space",
+  "ticket_url": "https://confluence.shopee.io/pages/viewpage.action?pageId=3181828038",
+  "site_url": "https://space.test.shopee.io/console/rdslivetest/livetest/database-details/5231404?current=1&pageSize=10&tab=logical&name=0724&env=live&activeTab=slow-query",
+  "allowed_status_codes": [200, 301, 302, 401, 403],
+  "require_authenticated": false,
+  "fail_on_network_error": false,
+  "expected": {
+    "database_id": "5231404",
+    "env": "live",
+    "tab": "logical",
+    "active_tab": "slow-query",
+    "name": "0724"
+  }
+}
